@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Solar System AR</title>
+
+  <!-- A-Frame + MindAR (image tracking) -->
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; font-family: "Times New Roman", Times, serif; }
+    #label {
+      position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+      background: #13294B; color: #FFFFFF; padding: 10px 22px; border-radius: 24px;
+      font-size: 20px; letter-spacing: 2px; z-index: 10; display: none;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+    }
+    #hint {
+      position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+      background: rgba(255,255,255,0.92); color: #13294B; padding: 8px 16px; border-radius: 18px;
+      font-size: 15px; z-index: 10; text-align: center; max-width: 90%;
+    }
+  </style>
+</head>
+<body>
+  <div id="hint">Point your camera at a planet poster</div>
+  <div id="label"></div>
+
+  <!--
+    targets.mind: compile the 8 poster images IN THIS ORDER:
+    0 Mars, 1 Neptune, 2 Uranus, 3 Earth, 4 Saturn, 5 Venus, 6 Jupiter, 7 Mercury
+  -->
+  <a-scene
+    mindar-image="imageTargetSrc: ./targets.mind; maxTrack: 1; filterMinCF: 0.0001; filterBeta: 0.001"
+    color-space="sRGB"
+    renderer="colorManagement: true; physicallyCorrectLights: true"
+    vr-mode-ui="enabled: false"
+    device-orientation-permission-ui="enabled: false">
+
+    <a-assets timeout="20000">
+      <a-asset-item id="m0" src="./24881_Mars_1_6792.glb"></a-asset-item>
+      <a-asset-item id="m1" src="./Neptune_1_49528.glb"></a-asset-item>
+      <a-asset-item id="m2" src="./Uranus_1_51118.glb"></a-asset-item>
+      <a-asset-item id="m3" src="./Earth_1_12756.glb"></a-asset-item>
+      <a-asset-item id="m4" src="./Saturn_1_120536.glb"></a-asset-item>
+      <a-asset-item id="m5" src="./Venussurface_1_12103.glb"></a-asset-item>
+      <a-asset-item id="m6" src="./Jupiter_1_142984.glb"></a-asset-item>
+      <a-asset-item id="m7" src="./Mercury_1_4878.glb"></a-asset-item>
+    </a-assets>
+
+    <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
+    <a-light type="ambient" intensity="1.2"></a-light>
+    <a-light type="directional" intensity="2" position="1 1 1"></a-light>
+
+    <!-- The planets are added here by the script below -->
+    <a-entity id="targets"></a-entity>
+  </a-scene>
+
+  <script>
+    // ===== SETTINGS =====
+    // The poster width = 1 unit.
+    // size: how big the planet looks (0.5 = half the poster width). Change this if it is too big/small.
+    const PLANETS = [
+      { name: "MARS",    color: "#C1440E", size: 0.45 },
+      { name: "NEPTUNE", color: "#3F63D9", size: 0.55 },
+      { name: "URANUS",  color: "#8FD8DE", size: 0.55 },
+      { name: "EARTH",   color: "#2F7FD1", size: 0.50 },
+      { name: "SATURN",  color: "#DCC085", size: 0.80 },
+      { name: "VENUS",   color: "#D9A95B", size: 0.50 },
+      { name: "JUPITER", color: "#C99B6D", size: 0.70 },
+      { name: "MERCURY", color: "#8E8A84", size: 0.45 }
+    ];
+    const SPIN_SECONDS = 12;   // one full turn of the planet
+
+    const holder = document.getElementById("targets");
+    const label = document.getElementById("label");
+    const hint = document.getElementById("hint");
+    const loaded = {};
+
+    // NASA models are in real-life units (e.g. Earth is 12,756 units wide),
+    // so we measure each model and shrink it to the size we want.
+    function fitModel(modelEl, wantedSize) {
+      const mesh = modelEl.getObject3D("mesh");
+      if (!mesh) return;
+      mesh.updateMatrixWorld(true);
+      const inv = new THREE.Matrix4().copy(mesh.matrixWorld).invert();
+      const box = new THREE.Box3();
+      mesh.traverse((o) => {
+        if (o.isMesh && o.geometry) {
+          o.geometry.computeBoundingBox();
+          const b = o.geometry.boundingBox.clone();
+          b.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+          box.union(b);
+        }
+      });
+      if (box.isEmpty()) return;
+      const size = new THREE.Vector3(); box.getSize(size);
+      const center = new THREE.Vector3(); box.getCenter(center);
+      const biggest = Math.max(size.x, size.y, size.z) || 1;
+      const k = wantedSize / biggest;
+      mesh.position.set(-center.x * k, -center.y * k, -center.z * k);
+      mesh.scale.multiplyScalar(k);
+    }
+
+    PLANETS.forEach((p, i) => {
+      const target = document.createElement("a-entity");
+      target.setAttribute("mindar-image-target", "targetIndex: " + i);
+
+      // Spinning group, floating just above the poster
+      const spin = document.createElement("a-entity");
+      spin.setAttribute("position", `0 0 ${p.size / 2 + 0.05}`);
+      spin.setAttribute("rotation", "90 0 0");   // stand the model up on the poster
+      spin.setAttribute("animation",
+        `property: rotation; from: 90 0 0; to: 90 360 0; loop: true; dur: ${SPIN_SECONDS * 1000}; easing: linear`);
+
+      // Coloured ball: shows until the real model has loaded (or if it fails)
+      const ball = document.createElement("a-sphere");
+      ball.setAttribute("radius", p.size / 2);
+      ball.setAttribute("color", p.color);
+      spin.appendChild(ball);
+
+      // Real 3D model
+      const model = document.createElement("a-gltf-model");
+      model.setAttribute("src", "#m" + i);
+      model.addEventListener("model-loaded", () => {
+        fitModel(model, p.size);
+        ball.setAttribute("visible", false);
+        loaded[i] = true;
+        if (label.dataset.idx === String(i)) label.textContent = p.name;
+      });
+      model.addEventListener("model-error", () => { loaded[i] = "error"; });
+      spin.appendChild(model);
+
+      target.appendChild(spin);
+
+      target.addEventListener("targetFound", () => {
+        label.dataset.idx = String(i);
+        label.textContent = loaded[i] === true ? p.name
+          : loaded[i] === "error" ? p.name + " (model could not load)"
+          : p.name + " (loading 3D...)";
+        label.style.display = "block";
+        hint.style.display = "none";
+      });
+      target.addEventListener("targetLost", () => {
+        label.style.display = "none";
+        hint.style.display = "block";
+      });
+
+      holder.appendChild(target);
+    });
+  </script>
+</body>
+</html>
