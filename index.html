@@ -5,6 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Solar System AR</title>
 
+  <script>
+    // Shows any error on the screen so we can see what went wrong
+    function showErr(msg) {
+      const e = document.getElementById("err"); if (!e) { setTimeout(() => showErr(msg), 300); return; }
+      e.style.display = "block";
+      e.textContent += msg + "\n";
+    }
+    window.addEventListener("error", (ev) => showErr("Error: " + ev.message));
+    window.addEventListener("unhandledrejection", (ev) => showErr("Error: " + (ev.reason && ev.reason.message || ev.reason)));
+  </script>
+
   <!-- A-Frame + MindAR (image tracking) -->
   <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
@@ -25,15 +36,15 @@
   </style>
 </head>
 <body>
-  <div id="hint">Point your camera at a planet poster <span style="opacity:0.5">· v3</span></div>
+  <div id="hint">Point your camera at a planet poster <span style="opacity:0.5">· v4</span></div>
   <div id="label"></div>
+  <div id="err" style="position:fixed;left:8px;right:8px;bottom:80px;z-index:20;background:#FFF3F3;color:#8A1C1C;font:13px monospace;padding:6px 8px;border-radius:8px;display:none;white-space:pre-wrap"></div>
 
   <!--
     targets.mind: compile the 8 poster images IN THIS ORDER:
     0 Mars, 1 Neptune, 2 Uranus, 3 Earth, 4 Saturn, 5 Venus, 6 Jupiter, 7 Mercury
   -->
   <a-scene
-    gltf-model="dracoDecoderPath: https://www.gstatic.com/draco/versioned/decoders/1.5.6/"
     mindar-image="imageTargetSrc: ./targets.mind; maxTrack: 1; filterMinCF: 0.0001; filterBeta: 0.001"
     color-space="sRGB"
     renderer="colorManagement: true; physicallyCorrectLights: true"
@@ -139,11 +150,11 @@
           loaded[i] = true;
         } else {
           loaded[i] = "error";   // keep the coloured ball
-          console.warn(p.name, r);
+          showErr(p.name + " model: " + r);
         }
         if (label.dataset.idx === String(i)) label.textContent = loaded[i] === true ? p.name : p.name + " (model could not load)";
       });
-      model.addEventListener("model-error", () => { loaded[i] = "error"; });
+      model.addEventListener("model-error", (ev) => { loaded[i] = "error"; showErr(p.name + " model could not load"); });
       spin.appendChild(model);
 
       target.appendChild(spin);
