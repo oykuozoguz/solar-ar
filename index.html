@@ -52,4 +52,117 @@
     </a-assets>
 
     <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
-    <a-light
+    <a-light type="ambient" intensity="1.2"></a-light>
+    <a-light type="directional" intensity="2" position="1 1 1"></a-light>
+
+    <!-- The planets are added here by the script below -->
+    <a-entity id="targets"></a-entity>
+  </a-scene>
+
+  <script>
+    // ===== SETTINGS =====
+    // The poster width = 1 unit.
+    // size: how big the planet looks (0.5 = half the poster width). Change this if it is too big/small.
+    const PLANETS = [
+      { name: "MARS",    color: "#C1440E", size: 0.45 },
+      { name: "NEPTUNE", color: "#3F63D9", size: 0.55 },
+      { name: "URANUS",  color: "#8FD8DE", size: 0.55 },
+      { name: "EARTH",   color: "#2F7FD1", size: 0.50 },
+      { name: "SATURN",  color: "#DCC085", size: 0.80 },
+      { name: "VENUS",   color: "#D9A95B", size: 0.50 },
+      { name: "JUPITER", color: "#C99B6D", size: 0.70 },
+      { name: "MERCURY", color: "#8E8A84", size: 0.45 }
+    ];
+    const SPIN_SECONDS = 12;   // one full turn of the planet
+
+    const holder = document.getElementById("targets");
+    const label = document.getElementById("label");
+    const hint = document.getElementById("hint");
+    const loaded = {};
+
+    // NASA models are in real-life units (e.g. Earth is 12,756 units wide),
+    // so we measure each model and shrink it to the size we want.
+    function fitModel(modelEl, wantedSize) {
+      const root = modelEl.getObject3D("mesh");
+      if (!root) return "no mesh";
+      // Measure the model in its own space (ignores where the poster is)
+      const box = new THREE.Box3();
+      function walk(o, m) {
+        o.updateMatrix();
+        const mm = m.clone().multiply(o.matrix);
+        if (o.isMesh && o.geometry) {
+          o.geometry.computeBoundingBox();
+          box.union(o.geometry.boundingBox.clone().applyMatrix4(mm));
+        }
+        o.children.forEach((c) => walk(c, mm));
+      }
+      if (root.isMesh && root.geometry) {
+        root.geometry.computeBoundingBox();
+        box.union(root.geometry.boundingBox.clone());
+      }
+      root.children.forEach((c) => walk(c, new THREE.Matrix4()));
+      if (box.isEmpty()) return "empty";
+      const size = new THREE.Vector3(); box.getSize(size);
+      const center = new THREE.Vector3(); box.getCenter(center);
+      const biggest = Math.max(size.x, size.y, size.z);
+      if (!isFinite(biggest) || biggest <= 0) return "bad size";
+      const k = wantedSize / biggest;
+      root.scale.set(k, k, k);
+      root.position.set(-center.x * k, -center.y * k, -center.z * k);
+      return "ok";
+    }
+
+    PLANETS.forEach((p, i) => {
+      const target = document.createElement("a-entity");
+      target.setAttribute("mindar-image-target", "targetIndex: " + i);
+
+      // Spinning group, floating just above the poster
+      const spin = document.createElement("a-entity");
+      spin.setAttribute("position", `0 0 ${p.size / 2 + 0.05}`);
+      spin.setAttribute("rotation", "90 0 0");   // stand the model up on the poster
+      spin.setAttribute("animation",
+        `property: rotation; from: 90 0 0; to: 90 360 0; loop: true; dur: ${SPIN_SECONDS * 1000}; easing: linear`);
+
+      // Coloured ball: shows until the real model has loaded (or if it fails)
+      const ball = document.createElement("a-sphere");
+      ball.setAttribute("radius", p.size / 2);
+      ball.setAttribute("color", p.color);
+      spin.appendChild(ball);
+
+      // Real 3D model
+      const model = document.createElement("a-gltf-model");
+      model.setAttribute("src", "#m" + i);
+      model.addEventListener("model-loaded", () => {
+        const r = fitModel(model, p.size);
+        if (r === "ok") {
+          ball.setAttribute("visible", false);
+          loaded[i] = true;
+        } else {
+          loaded[i] = "error";   // keep the coloured ball
+          console.warn(p.name, r);
+        }
+        if (label.dataset.idx === String(i)) label.textContent = loaded[i] === true ? p.name : p.name + " (model could not load)";
+      });
+      model.addEventListener("model-error", () => { loaded[i] = "error"; });
+      spin.appendChild(model);
+
+      target.appendChild(spin);
+
+      target.addEventListener("targetFound", () => {
+        label.dataset.idx = String(i);
+        label.textContent = loaded[i] === true ? p.name
+          : loaded[i] === "error" ? p.name + " (model could not load)"
+          : p.name + " (loading 3D...)";
+        label.style.display = "block";
+        hint.style.display = "none";
+      });
+      target.addEventListener("targetLost", () => {
+        label.style.display = "none";
+        hint.style.display = "block";
+      });
+
+      holder.appendChild(target);
+    });
+  </script>
+</body>
+</html>
